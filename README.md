@@ -18,9 +18,15 @@ Saída: `relatorio.md` e `relatorio.json`, com os logs em `logs/`.
 
 Use `-` como comando quando o projeto não tiver suíte. Ele aparece no relatório como NÃO VERIFICADO, sem comando inventado.
 
+## Checagem de release
+
+    python3 release/ofs_release_check.py            # raiz padrao: linguagem-ofs/, relatorio no stdout
+
+Para cada projeto de primeiro nivel, confere `.git`, licença (Apache-2.0 ou MIT, consistente com o README e o `package.json`/`Cargo.toml`), versão, `.gitignore` e artefatos acima de 5 MiB. Veio do antigo `ofs-release-check`, que foi unificado aqui.
+
 ## Testes
 
-    bash tests/test_runner.sh
+    bash tests/run_all.sh          # runner e checagem de release
 
 Os casos de teste ficam em `tests/fixtures/` (passa, falha e lento).
 
