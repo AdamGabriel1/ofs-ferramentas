@@ -7,6 +7,13 @@ Tres projetos em OFS, todos com testes:
 | `tools/benchcmp.ofs` + `lib/benchstats.ofs` | Compara comandos por tempo de parede e imprime tabela Markdown | `bash tests/run.sh` (na raiz) |
 | `editor/` | Editor de arquivos de texto no navegador, sobre `ofsweb` | `bash editor/tests/run.sh` |
 | `game2d/` | Motor 2D minimo (colisao AABB, gravidade, render PPM) | `bash game2d/tests/run.sh` |
+| `ferramentas-node/ofsdap/` | Adaptador DAP para OFS (VS Code, nvim-dap). Antigo `ofsdap`. | `node ferramentas-node/ofsdap/ofsdap.teste.js` |
+| `ferramentas-node/ofsbench/` | Relatórios de desempenho em JSON e HTML. Antigo `ofsbench`. | `node ferramentas-node/ofsbench/ofsbench.teste.js` |
+| `exemplos/rosetta/` | Exercícios do Rosetta Code em OFS, com `.expected`. Antigo `ofs-rosetta-solutions`. | `cd exemplos/rosetta && ofs test .` |
+
+As ferramentas Node têm `LICENSE` e `NOTICE` próprios em cada pasta, com a atribuição original.
+
+Para rodar as ferramentas e os exemplos de uma vez: `bash tests/run_ferramentas.sh`.
 
 Todos os runners carregam `~/.local/bin/ofs.env` (OFSCC, OFS_RUNTIME, OFS_STDLIB) quando o arquivo existe.
 
