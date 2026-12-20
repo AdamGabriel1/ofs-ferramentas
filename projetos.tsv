@@ -24,6 +24,6 @@ ofs-ai-kit	ofs-ai-kit	-
 ofs-ide-bundle	ofs-ide-bundle	-
 ofsplay-wasm	ofsplay-wasm	-
 ofs-proptest-shrink	ofs-proptest-shrink	bash tests/run.sh
-ofs-release-check	ofs-release-check	python3 -m pytest -q tests/
+x
 ofs-sandbox	ofs-sandbox	node --test test/
 lumina-parser	lumina-parser	bash tests/run.sh
