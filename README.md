@@ -9,9 +9,10 @@ Tres projetos em OFS, todos com testes:
 | `game2d/` | Motor 2D minimo (colisao AABB, gravidade, render PPM) | `bash game2d/tests/run.sh` |
 | `ferramentas-node/ofsdap/` | Adaptador DAP para OFS (VS Code, nvim-dap). Antigo `ofsdap`. | `node ferramentas-node/ofsdap/ofsdap.teste.js` |
 | `ferramentas-node/ofsbench/` | Relatórios de desempenho em JSON e HTML. Antigo `ofsbench`. | `node ferramentas-node/ofsbench/ofsbench.teste.js` |
+| `ferramentas/py2ofs/` | Tradutor de Python orientado a objetos para OFS. Antigo `py2ofs`. | `cd ferramentas/py2ofs && python3 -m unittest tests.test_py2ofs` |
 | `exemplos/rosetta/` | Exercícios do Rosetta Code em OFS, com `.expected`. Antigo `ofs-rosetta-solutions`. | `cd exemplos/rosetta && ofs test .` |
 
-As ferramentas Node têm `LICENSE` e `NOTICE` próprios em cada pasta, com a atribuição original.
+As ferramentas têm `LICENSE` e `NOTICE` próprios em cada pasta, com a atribuição original (o py2ofs tem `LICENSE-py2ofs`).
 
 Para rodar as ferramentas e os exemplos de uma vez: `bash tests/run_ferramentas.sh`.
 
