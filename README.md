@@ -14,3 +14,11 @@ A extensão é a oficial do upstream (Samwns/Obsidian-Fault-Script, v3.0.13), se
 ## Licença
 
 Apache-2.0. Veja `LICENSE`.
+
+## Gramática e amostras (`gramatica/`)
+
+Antigo repositório `ofs-language`. Contém a cópia da grammar TextMate (`syntaxes/ofs.tmLanguage.json`), as amostras (`samples/`), os testes da grammar e os testes do LSP.
+
+    cd gramatica && npm ci && npm test && npm run test:lsp
+
+O workflow `.github/workflows/gramatica.yml` roda os dois testes em Node 22, 24, 26 e 26.13.1.
