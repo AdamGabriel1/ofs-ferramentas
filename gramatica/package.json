@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "node --test tests/grammar.test.mjs",
-    "test:lsp": "node --test lsp/test"
+    "test:lsp": "node --test lsp/test/server.test.mjs"
   },
   "keywords": [],
   "author": "",
