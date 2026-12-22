@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# OFS_CRYSTALLIZE=0: contorna defeitos do ofs 3.0.27 (ofs-libs/docs/DEFEITOS-OFS-3.0.27.md).
+# O programa roda na pasta atual; o banco e as regras ficam nela.
+exec env OFS_CRYSTALLIZE=0 ofs run "$(dirname "$(readlink -f "$0")")/financas.ofs" -- "$@"

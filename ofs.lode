@@ -1,0 +1,39 @@
+# ofs.lode: gerado por `ofs quarry`; nao edite a mao.
+# Versao exata, sha256 do .tar.gz e origem de cada pacote (diretos e transitivos).
+lode = 1
+
+[cli]
+version = 0.1.0
+sha256 = c8fd53fa7e16121cccd2b638fc5cea59d75b6bf27e0e035e0c33217f85a258b2
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-cli-0.1.0/cli-0.1.0.tar.gz
+main = lib/cli.ofs
+
+[csv]
+version = 0.1.0
+sha256 = 372567c7cfe2d73d9b03b174b6741919efcf37f0e2c545552adf1b767175c6dc
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-csv-0.1.0/csv-0.1.0.tar.gz
+main = lib/csv.ofs
+
+[decimal]
+version = 0.1.0
+sha256 = e64552babafc3e3f9a70c118d0dc849d87be7971b015712c7a3b61f8f94511e1
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-decimal-0.1.0/decimal-0.1.0.tar.gz
+main = lib/decimal.ofs
+
+[ofx]
+version = 0.1.0
+sha256 = 3daa9911b22fb9c7131f47772019e2cf05e7ccc48f4aed9bd4b97cf8fc0fd0ff
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-ofx-0.1.0/ofx-0.1.0.tar.gz
+main = lib/ofx.ofs
+
+[sqlite]
+version = 0.1.0
+sha256 = f6585a724a5f7ad8bce4d73556025ddcb42fd977b379fac2562cca84b5541fe6
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-sqlite-0.1.0/sqlite-0.1.0.tar.gz
+main = lib/sqlite.ofs
+
+[tabela]
+version = 0.1.0
+sha256 = 901a21c9da0cb04c61ce8db4853eed7ad371bb65202d76c98b8893c62dbb0a4a
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-tabela-0.1.0/tabela-0.1.0.tar.gz
+main = lib/tabela.ofs

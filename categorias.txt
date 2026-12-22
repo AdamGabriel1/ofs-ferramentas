@@ -1,0 +1,7 @@
+# trecho da descricao=categoria (a primeira que casar vence)
+mercado=alimentacao
+restaurante=alimentacao
+uber=transporte
+posto=transporte
+aluguel=moradia
+salario=renda

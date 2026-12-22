@@ -1,0 +1,11 @@
+# ofs.claim: manifesto do projeto (ofs quarry). Faixas: ^1.2, ~1.2.3, 1.x, 1.2.3
+name = financas-ofs
+version = 0.1.0
+
+[deps]
+cli = ^0.1.0
+csv = ^0.1.0
+decimal = ^0.1.0
+ofx = ^0.1.0
+sqlite = ^0.1.0
+tabela = ^0.1.0
