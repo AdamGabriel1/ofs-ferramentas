@@ -1,0 +1,5 @@
+:root { color-scheme: light dark; }
+body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; }
+header a { font-weight: bold; }
+pre { overflow-x: auto; padding: .75rem; border: 1px solid; }
+img { max-width: 100%; }
