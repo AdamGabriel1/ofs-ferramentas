@@ -4,7 +4,7 @@
 # Formato do tsv: projeto<TAB>diretorio<TAB>comando[<TAB>timeout]   ("-" = sem suite -> NAO VERIFICADO)
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
-cfg="$here/projetos.tsv"; raiz="$(cd "$here/.." && pwd)"; saida="$here"; tmo=600; so_relatorio=0
+cfg="$here/projetos.tsv"; raiz="$(cd "$here/../.." && pwd)"; saida="$here"; tmo=600; so_relatorio=0
 while getopts "c:r:o:t:R" opt; do
   case $opt in
     c) cfg="$OPTARG" ;;

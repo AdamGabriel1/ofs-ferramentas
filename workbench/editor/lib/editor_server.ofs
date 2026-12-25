@@ -4,7 +4,7 @@
 // Raiz: variavel de ambiente EDITOR_ROOT (padrao ./workspace), so arquivos de texto editaveis.
 // Porta: EDITOR_PORT (padrao 8090). Escuta so em 127.0.0.1 (ofsweb).
 
-attach {F:../../../ofsweb/lib/ofsweb.ofs}
+attach {F:../../../../ofs-libs/pacotes/ofsweb/lib/ofsweb.ofs}
 attach {F:editor_core.ofs}
 attach {process}
 attach {fs}

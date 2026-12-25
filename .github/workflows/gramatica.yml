@@ -1,8 +1,10 @@
-name: CI
+name: Gramática
 
 on:
   push:
+    paths: ['ide-bundle/gramatica/**', '.github/workflows/gramatica.yml']
   pull_request:
+    paths: ['ide-bundle/gramatica/**', '.github/workflows/gramatica.yml']
 
 permissions:
   contents: read
@@ -21,10 +23,10 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-          cache-dependency-path: gramatica/package-lock.json
+          cache-dependency-path: ide-bundle/gramatica/package-lock.json
       - run: npm ci
-        working-directory: gramatica
+        working-directory: ide-bundle/gramatica
       - run: npm test
-        working-directory: gramatica
+        working-directory: ide-bundle/gramatica
       - run: npm run test:lsp
-        working-directory: gramatica
+        working-directory: ide-bundle/gramatica

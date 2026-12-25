@@ -342,7 +342,7 @@ def renderizar(raiz: Path, resultados: List[Resultado], quando: str) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Checa os projetos de uma raiz antes de release.")
-    ap.add_argument("--raiz", default=str(Path(__file__).resolve().parent.parent.parent),
+    ap.add_argument("--raiz", default=str(Path(__file__).resolve().parents[3]),
                     help="diretorio cujos subdiretorios sao os projetos (padrao: pai desta ferramenta)")
     ap.add_argument("--saida", help="arquivo Markdown de saida (padrao: stdout)")
     args = ap.parse_args(argv)
