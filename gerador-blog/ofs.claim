@@ -1,0 +1,16 @@
+# ofs.claim: manifesto do projeto (ofs quarry). Faixas: ^1.2, ~1.2.3, 1.x, 1.2.3
+name = gerador-blog-ofs
+version = 0.1.0
+
+[deps]
+ssg = ^0.1.0
+cli = ^0.1.0
+markdown = ^0.1.0
+frontmatter = ^0.1.0
+templates = ^0.1.0
+slug = ^0.1.0
+feed = ^0.1.0
+sitemap = ^0.1.0
+yaml = ^0.1.0
+xml = ^0.1.0
+datas = ^0.1.0
