@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# pytest
+.pytest_cache/
+
+# Binários gerados pelo compilador OFS
+*.bin
+
+# Memória da ferramenta de orquestração
+.team/

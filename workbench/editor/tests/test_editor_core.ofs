@@ -1,0 +1,52 @@
+attach {F:../lib/editor_core.ofs}
+attach {F:../../vendor/ofsprop.ofs}
+
+core main() {
+    ofsprop.check("caminho simples", editor_core.safe_rel("notas.md"), "notas.md");
+    ofsprop.check("subpasta", editor_core.safe_rel("docs/a-b_c.txt"), "docs/a-b_c.txt");
+    ofsprop.check("barra inicial", !editor_core.safe_rel("/etc/x.txt"), "/etc/x.txt");
+    ofsprop.check("traversal", !editor_core.safe_rel("../x.txt"), "../x.txt");
+    ofsprop.check("traversal no meio", !editor_core.safe_rel("a/../b.txt"), "a/../b.txt");
+    ofsprop.check("oculto", !editor_core.safe_rel(".env"), ".env");
+    ofsprop.check("segmento oculto", !editor_core.safe_rel("a/.git/x.txt"), "a/.git/x.txt");
+    ofsprop.check("extensao binaria", !editor_core.safe_rel("a.png"), "a.png");
+    ofsprop.check("barra invertida", !editor_core.safe_rel("a\\b.txt"), "a\\b.txt");
+    ofsprop.check("vazio", !editor_core.safe_rel(""), "vazio");
+    ofsprop.check("barra dupla", !editor_core.safe_rel("a//b.txt"), "a//b.txt");
+    ofsprop.check("escape html", editor_core.html_escape("<a href=\"x\">&</a>") == "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;", "html");
+    ofsprop.check("crlf vira lf", editor_core.to_lf("a\r\nb\rc\n") == "a\nb\rc\n", "a\r\nb\rc");
+    ofsprop.check("linhas", ofs_array_len(editor_core.lines("a\r\nb\n\nc")) == 4, "a,b,vazia,c");
+
+    // arvore: arquivo da raiz vira link; diretorio vira <details> com os arquivos dentro
+    forge arv: Array<obsidian> = ["a.txt", "docs/b.md", "docs/sub/c.ofs"];
+    forge h = editor_core.tree_html(arv);
+    ofsprop.check("arvore: arquivo da raiz", ofs_str_contains(h, "href=\"/edit?p=a.txt\""), h);
+    ofsprop.check("arvore: diretorio em details", ofs_str_contains(h, "<details open><summary>docs/</summary>"), h);
+    ofsprop.check("arvore: subdiretorio aninhado", ofs_str_contains(h, "<summary>sub/</summary>"), h);
+    ofsprop.check("arvore: arquivo dentro do diretorio", ofs_str_contains(h, "href=\"/edit?p=b.md\""), h);
+    ofsprop.check("ext_of", editor_core.ext_of("x/y.py") == ".py" && editor_core.ext_of("semext") == "", "ext");
+
+    // realce: palavra-chave, string e comentario; o resto e escapado
+    forge hl = editor_core.highlight("vein f() { echo(\"a<b\"); } // fim", ".ofs");
+    ofsprop.check("realce kw", ofs_str_contains(hl, "<span class=\"kw\">vein</span> f()"), hl);
+    ofsprop.check("realce string escapada", ofs_str_contains(hl, "<span class=\"str\">&quot;a&lt;b&quot;</span>"), hl);
+    ofsprop.check("realce comentario", ofs_str_contains(hl, "<span class=\"com\">// fim</span>"), hl);
+    forge hp = editor_core.highlight("def f(): # nota\nreturn 1", ".py");
+    ofsprop.check("realce python comentario com #", ofs_str_contains(hp, "<span class=\"com\"># nota</span>"), hp);
+    ofsprop.check("realce python kw", ofs_str_contains(hp, "<span class=\"kw\">return</span>"), hp);
+    forge ht = editor_core.highlight("x = \"sem fim", ".txt");
+    ofsprop.check("realce sem palavras-chave em .txt", !ofs_str_contains(ht, "class=\"kw\""), ht);
+
+    // propriedade: nenhum caminho com '..' ou '/' inicial passa
+    ofsprop.start(3);
+    cycle (fog caso = 0; caso < 300; caso++) {
+        forge base = ofsprop.text(8);
+        forge p = "a/../" + base + ".txt";
+        ofsprop.check("'..' sempre rejeitado", !editor_core.safe_rel(p), p);
+        forge q = "/" + base + ".txt";
+        ofsprop.check("absoluto sempre rejeitado", !editor_core.safe_rel(q), q);
+        forge e = editor_core.html_escape(base);
+        ofsprop.check("html sem '<'", ofs_str_contains(e, "<") == false, e);
+    }
+    echo("saida: " + ofsprop.report("editor_core"));
+}

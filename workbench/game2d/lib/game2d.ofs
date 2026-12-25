@@ -1,0 +1,312 @@
+// game2d: motor 2D minimo em OFS, sem janela (simulacao + renderizacao em PPM).
+//
+// Mundo: Array<Array<stone>> com colunas fixas (colunas sao arrays paralelos, indexados
+// pelo id da entidade):
+//   0 x   1 y   2 largura   3 altura   4 vx   5 vy   6 dinamico (0/1)   7 no chao (0/1)   8 cor 0xRRGGBB
+//   9 vivo (0/1): entidade removida nao colide, nao se move e nao aparece no render
+// Sem monolith: passar um monolith por valor dentro de laço vaza pilha (ver README).
+// Caixas AABB; estaticas (chao, paredes) nao se movem; dinamicas caem com a gravidade.
+// Passo inteiro, eixo X depois eixo Y. Nao use velocidade maior que a menor caixa (sem tunelamento).
+// Colisao so entre dinamica x estatica: duas caixas dinamicas se atravessam.
+//
+// API publica (namespace g2d, mundo = w):
+//   new_world() / add_box(w, x, y, larg, alt, dinamico, cor) -> id
+//   set_pos(w, id, x, y) / set_velocity(w, id, vx, vy) / move(w, id, vx) / jump(w, id, forca)
+//   x, y, vx, vy, live, on_ground / remove(w, id) / count(w) / overlap(w, a, b) / penetrations(w)
+//   step(w, gravidade)           passo fisico (gravidade, colisao X depois Y)
+//   render_ppm(w, larg, alt)     saida estatica em PPM (P3), devolve texto
+//   grade_texto(w, larg, alt, simbolos)   grade de caracteres, um por id
+// Terminal (POSIX): game2d_entrada_inicio() / game2d_entrada_fim() / game2d_tecla() /
+//   game2d_quadro(ms) / game2d_desenha_terminal(w, larg, alt, simbolos)
+// Limitacoes: POSIX apenas (usa stty via /dev/tty); o modo cru so e restaurado se o programa
+// chegar a game2d_entrada_fim(). Para jogar, use examples/pong.sh (restaura o terminal em
+// SIGTERM/SIGINT/SIGHUP). Ver game2d/README.md.
+
+claim rift
+
+attach {strbuf}
+attach {process}
+attach {chrono}
+
+// read(2) direto: getchar() do libc fica com EOF "pegajoso" (glibc) e nao relê o terminal.
+rift vein _g2d_read(fd: i32, buf: *stone, count: stone) -> stone bind "read" abi c
+
+namespace g2d {
+    vein new_world() -> Array<Array<stone>> {
+        forge w: Array<Array<stone>> = [];
+        forge k: stone = 0;
+        while (k < 10) {
+            forge col: Array<stone> = [];
+            ofs_array_push(w, col);
+            k = k + 1;
+        }
+        return w;
+    }
+
+    vein count(w: Array<Array<stone>>) -> stone {
+        return ofs_array_len(ofs_array_get(w, 0));
+    }
+
+    // Adiciona uma caixa; devolve o id. dinamico: true/false. cor: 0xRRGGBB.
+    vein add_box(w: Array<Array<stone>>, x: stone, y: stone, bw: stone, bh: stone, dinamico: bool, cor: stone) -> stone {
+        ofs_array_push(ofs_array_get(w, 0), x);
+        ofs_array_push(ofs_array_get(w, 1), y);
+        ofs_array_push(ofs_array_get(w, 2), bw);
+        ofs_array_push(ofs_array_get(w, 3), bh);
+        ofs_array_push(ofs_array_get(w, 4), 0);
+        ofs_array_push(ofs_array_get(w, 5), 0);
+        if (dinamico) { ofs_array_push(ofs_array_get(w, 6), 1); } else { ofs_array_push(ofs_array_get(w, 6), 0); }
+        ofs_array_push(ofs_array_get(w, 7), 0);
+        ofs_array_push(ofs_array_get(w, 8), cor);
+        ofs_array_push(ofs_array_get(w, 9), 1);
+        return count(w) - 1;
+    }
+
+    vein set_velocity(w: Array<Array<stone>>, id: stone, vx: stone, vy: stone) -> void {
+        ofs_array_set(ofs_array_get(w, 4), id, vx);
+        ofs_array_set(ofs_array_get(w, 5), id, vy);
+    }
+
+    // Teleporta a entidade (o jogo usa para reposicionar, ex.: raquete ou bola apos rebote).
+    vein set_pos(w: Array<Array<stone>>, id: stone, x: stone, y: stone) -> void {
+        ofs_array_set(ofs_array_get(w, 0), id, x);
+        ofs_array_set(ofs_array_get(w, 1), id, y);
+    }
+
+    vein live(w: Array<Array<stone>>, id: stone) -> bool { return ofs_array_get(ofs_array_get(w, 9), id) == 1; }
+
+    // Remove a entidade: ela para de colidir, de se mover e de aparecer. O id nao e reutilizado.
+    vein remove(w: Array<Array<stone>>, id: stone) -> void {
+        ofs_array_set(ofs_array_get(w, 9), id, 0);
+        ofs_array_set(ofs_array_get(w, 4), id, 0);
+        ofs_array_set(ofs_array_get(w, 5), id, 0);
+    }
+
+    // Entrada: velocidade horizontal da entidade (o jogador escolhe a direcao a cada quadro).
+    vein move(w: Array<Array<stone>>, id: stone, vx: stone) -> void {
+        if (live(w, id)) { ofs_array_set(ofs_array_get(w, 4), id, vx); }
+    }
+
+    // Entrada: pulo. So tem efeito se a entidade estiver no chao. forca > 0 (pixels por passo).
+    vein jump(w: Array<Array<stone>>, id: stone, forca: stone) -> bool {
+        if (live(w, id) && on_ground(w, id)) {
+            ofs_array_set(ofs_array_get(w, 5), id, 0 - forca);
+            ofs_array_set(ofs_array_get(w, 7), id, 0);
+            return true;
+        }
+        return false;
+    }
+
+    vein x(w: Array<Array<stone>>, id: stone) -> stone { return ofs_array_get(ofs_array_get(w, 0), id); }
+    vein y(w: Array<Array<stone>>, id: stone) -> stone { return ofs_array_get(ofs_array_get(w, 1), id); }
+    vein vx(w: Array<Array<stone>>, id: stone) -> stone { return ofs_array_get(ofs_array_get(w, 4), id); }
+    vein vy(w: Array<Array<stone>>, id: stone) -> stone { return ofs_array_get(ofs_array_get(w, 5), id); }
+    vein on_ground(w: Array<Array<stone>>, id: stone) -> bool { return ofs_array_get(ofs_array_get(w, 7), id) == 1; }
+
+    // sobreposicao estrita de duas caixas (encostar nao conta)
+    vein overlap(w: Array<Array<stone>>, a: stone, b: stone) -> bool {
+        forge xs = ofs_array_get(w, 0);
+        forge ys = ofs_array_get(w, 1);
+        forge ws = ofs_array_get(w, 2);
+        forge hs = ofs_array_get(w, 3);
+        return ofs_array_get(xs, a) < ofs_array_get(xs, b) + ofs_array_get(ws, b)
+            && ofs_array_get(xs, a) + ofs_array_get(ws, a) > ofs_array_get(xs, b)
+            && ofs_array_get(ys, a) < ofs_array_get(ys, b) + ofs_array_get(hs, b)
+            && ofs_array_get(ys, a) + ofs_array_get(hs, a) > ofs_array_get(ys, b);
+    }
+
+    // Passo: gravidade (pixels/passo^2, velocidade vertical limitada a 8), depois X e Y com colisao.
+    // Variaveis declaradas fora dos laços.
+    vein step(w: Array<Array<stone>>, gravidade: stone) -> void {
+        forge n = count(w);
+        forge xs = ofs_array_get(w, 0);
+        forge ys = ofs_array_get(w, 1);
+        forge ws = ofs_array_get(w, 2);
+        forge hs = ofs_array_get(w, 3);
+        forge vxs = ofs_array_get(w, 4);
+        forge vys = ofs_array_get(w, 5);
+        forge dyn = ofs_array_get(w, 6);
+        forge ground = ofs_array_get(w, 7);
+        forge i: stone = 0;
+        forge j: stone = 0;
+        forge nvy: stone = 0;
+        while (i < n) {
+            if (ofs_array_get(dyn, i) == 1 && live(w, i)) {
+                ofs_array_set(ground, i, 0);
+                nvy = ofs_array_get(vys, i) + gravidade;
+                if (nvy > 8) { nvy = 8; }
+                ofs_array_set(vys, i, nvy);
+                ofs_array_set(xs, i, ofs_array_get(xs, i) + ofs_array_get(vxs, i));
+                j = 0;
+                while (j < n) {
+                    if (ofs_array_get(dyn, j) == 0 && live(w, j) && overlap(w, i, j)) {
+                        if (ofs_array_get(vxs, i) > 0) {
+                            ofs_array_set(xs, i, ofs_array_get(xs, j) - ofs_array_get(ws, i));
+                        } else {
+                            ofs_array_set(xs, i, ofs_array_get(xs, j) + ofs_array_get(ws, j));
+                        }
+                        ofs_array_set(vxs, i, 0);
+                    }
+                    j = j + 1;
+                }
+                ofs_array_set(ys, i, ofs_array_get(ys, i) + ofs_array_get(vys, i));
+                j = 0;
+                while (j < n) {
+                    if (ofs_array_get(dyn, j) == 0 && live(w, j) && overlap(w, i, j)) {
+                        if (ofs_array_get(vys, i) > 0) {
+                            ofs_array_set(ys, i, ofs_array_get(ys, j) - ofs_array_get(hs, i));
+                            ofs_array_set(ground, i, 1);
+                        } else {
+                            ofs_array_set(ys, i, ofs_array_get(ys, j) + ofs_array_get(hs, j));
+                        }
+                        ofs_array_set(vys, i, 0);
+                    }
+                    j = j + 1;
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    // Quantas caixas dinamicas estao sobrepostas a alguma estatica (0 depois de step).
+    vein penetrations(w: Array<Array<stone>>) -> stone {
+        forge n = count(w);
+        forge dyn = ofs_array_get(w, 6);
+        forge c: stone = 0;
+        forge i: stone = 0;
+        forge j: stone = 0;
+        while (i < n) {
+            if (ofs_array_get(dyn, i) == 1 && live(w, i)) {
+                j = 0;
+                while (j < n) {
+                    if (ofs_array_get(dyn, j) == 0 && live(w, j) && overlap(w, i, j)) { c = c + 1; }
+                    j = j + 1;
+                }
+            }
+            i = i + 1;
+        }
+        return c;
+    }
+
+    // Renderiza em PPM (P3, ASCII) com fundo branco. Devolve o texto.
+    vein render_ppm(w: Array<Array<stone>>, largura: stone, altura: stone) -> obsidian {
+        forge b: StrBuf = strbuf.create(largura * altura * 12 + 64);
+        strbuf.append(b, "P3\n");
+        strbuf.append_int(b, largura);
+        strbuf.append(b, " ");
+        strbuf.append_int(b, altura);
+        strbuf.append(b, "\n255\n");
+        forge n = count(w);
+        forge py: stone = 0;
+        forge px: stone = 0;
+        forge rgb: stone = 0;
+        forge k: stone = 0;
+        while (py < altura) {
+            px = 0;
+            while (px < largura) {
+                rgb = 16777215;
+                k = 0;
+                while (k < n) {
+                    if (live(w, k) && px >= x(w, k) && px < x(w, k) + ofs_array_get(ofs_array_get(w, 2), k)
+                        && py >= y(w, k) && py < y(w, k) + ofs_array_get(ofs_array_get(w, 3), k)) {
+                        rgb = ofs_array_get(ofs_array_get(w, 8), k);
+                    }
+                    k = k + 1;
+                }
+                strbuf.append_int(b, (rgb / 65536) % 256);
+                strbuf.append(b, " ");
+                strbuf.append_int(b, (rgb / 256) % 256);
+                strbuf.append(b, " ");
+                strbuf.append_int(b, rgb % 256);
+                strbuf.append(b, " ");
+                px = px + 1;
+            }
+            strbuf.append(b, "\n");
+            py = py + 1;
+        }
+        return strbuf.to_obsidian(b);
+    }
+
+    // Grade de texto, uma celula por pixel do mundo. simbolos[id] e o caractere da entidade id
+    // ('#' se faltar); celula vazia = '.'. Linhas separadas por \n. Entidades mortas nao aparecem.
+    vein grade_texto(w: Array<Array<stone>>, largura: stone, altura: stone, simbolos: obsidian) -> obsidian {
+        forge b: StrBuf = strbuf.create(largura * altura + altura + 16);
+        forge n = count(w);
+        forge py: stone = 0;
+        forge px: stone = 0;
+        forge k: stone = 0;
+        forge ch: obsidian = ".";
+        while (py < altura) {
+            px = 0;
+            while (px < largura) {
+                ch = ".";
+                k = 0;
+                while (k < n) {
+                    if (live(w, k) && px >= x(w, k) && px < x(w, k) + ofs_array_get(ofs_array_get(w, 2), k)
+                        && py >= y(w, k) && py < y(w, k) + ofs_array_get(ofs_array_get(w, 3), k)) {
+                        ch = "#";
+                        if (k < ofs_str_len(simbolos)) { ch = ofs_str_substr(simbolos, k, 1); }
+                    }
+                    k = k + 1;
+                }
+                strbuf.append(b, ch);
+                px = px + 1;
+            }
+            strbuf.append(b, "\n");
+            py = py + 1;
+        }
+        return strbuf.to_obsidian(b);
+    }
+}
+
+// ---- Terminal: entrada sem janela (stty via /dev/tty, getchar nao bloqueante) ----
+// shortcut: so POSIX (Linux/macOS). Sem stty/sh a entrada falha e devolve false.
+
+forge __g2d_stty: obsidian = "";
+
+vein _g2d_sem_quebra(s: obsidian) -> obsidian {
+    forge n = ofs_str_len(s);
+    while (n > 0 && ofs_str_char_at(s, n - 1) == 10) { n = n - 1; }
+    return ofs_str_substr(s, 0, n);
+}
+
+// Ativa o modo cru: sem eco, sem Enter, sem Ctrl+C como sinal (Ctrl+C vira tecla 3).
+// Guarda o estado original; chame game2d_entrada_fim() em todo caminho de saida.
+vein game2d_entrada_inicio() -> bool {
+    forge r = process.run("sh", ["-c", "stty -g </dev/tty"]);
+    if (r.exit_code != 0) { return false; }
+    __g2d_stty = _g2d_sem_quebra(r.stdout);
+    forge r2 = process.run("sh", ["-c", "stty -icanon -echo -isig min 0 time 0 </dev/tty"]);
+    return r2.exit_code == 0;
+}
+
+// Restaura o terminal ao estado salvo. Idempotente: seguro chamar sem game2d_entrada_inicio.
+vein game2d_entrada_fim() -> void {
+    if (__g2d_stty != "") {
+        process.run("sh", ["-c", "stty " + __g2d_stty + " </dev/tty"]);
+        __g2d_stty = "";
+    }
+}
+
+// Proxima tecla (codigo do byte) ou 0 se nenhuma. Nao bloqueia (VMIN=0 do modo cru).
+vein game2d_tecla() -> stone {
+    forge buf: *stone = ofs_alloc(8);
+    forge n: stone = 0;
+    forge c: stone = 0;
+    fracture {
+        n = _g2d_read(0 as i32, buf, 1);
+        if (n == 1) { c = *(buf as *u8) as stone; }
+    }
+    ofs_free(buf);
+    return c;
+}
+
+// Espera ms milissegundos (um quadro).
+vein game2d_quadro(ms: stone) -> void {
+    chrono.sleep_ms(ms);
+}
+
+// Limpa o terminal (ANSI) e desenha a grade. simbolos: um caractere por id de entidade.
+vein game2d_desenha_terminal(w: Array<Array<stone>>, largura: stone, altura: stone, simbolos: obsidian) -> void {
+    echo("\x1b[H\x1b[2J" + g2d.grade_texto(w, largura, altura, simbolos));
+}
