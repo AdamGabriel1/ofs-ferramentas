@@ -2,11 +2,11 @@ claim rift
 // Blog em OFS: posts em posts/*.md (Markdown), servidos pelo ofsweb em 127.0.0.1.
 // Rodar a partir desta pasta:  ofs run blog.ofs   (http://127.0.0.1:8090)
 // Nome do post = nome do arquivo sem .md. Use AAAA-MM-DD-titulo.md: a lista fica do mais novo para o mais antigo.
-attach {F:../ofsweb/lib/ofsweb.ofs}
-attach {F:../ofs-libs/pacotes/markdown/lib/markdown.ofs}
-attach {F:../ofs-libs/pacotes/hmac/lib/hmac.ofs}
-attach {F:../ofs-libs/pacotes/csrf/lib/csrf.ofs}
-attach {F:../ofs-libs/pacotes/cookies-assinados/lib/cookies_assinados.ofs}
+attach {F:../../ofs-libs/pacotes/ofsweb/lib/ofsweb.ofs}
+attach {F:../../ofs-libs/pacotes/markdown/lib/markdown.ofs}
+attach {F:../../ofs-libs/pacotes/hmac/lib/hmac.ofs}
+attach {F:../../ofs-libs/pacotes/csrf/lib/csrf.ofs}
+attach {F:../../ofs-libs/pacotes/cookies-assinados/lib/cookies_assinados.ofs}
 attach {fs}
 attach {random}
 attach {chrono}

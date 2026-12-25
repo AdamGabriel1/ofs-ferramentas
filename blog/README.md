@@ -1,6 +1,6 @@
 # Blog OFS
 
-Blog de protótipo, rodando só na sua máquina (`127.0.0.1`). Usa o `ofsweb` canônico (`ofsweb/`) e o `markdown` de `ofs-libs/pacotes/`.
+Blog de protótipo, rodando só na sua máquina (`127.0.0.1`). Usa o `ofsweb` e o `markdown` de `ofs-libs/pacotes/`, com `ofs-libs` clonado ao lado de `ofs-apps`.
 
 ## Rodar
 

@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
 # Teste de ponta a ponta da wiki: login, edicao com e sem CSRF, pagina nova, escape e logout.
-# Roda numa copia temporaria (com links para ofsweb/ e ofs-libs/), com WIKI_SENHA de teste.
+# Roda numa copia temporaria (com link para ofs-libs/), com WIKI_SENHA de teste.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 blog="$(pwd)"
-repo="$(cd .. && pwd)"
+repo="$(cd ../.. && pwd)"
 OFS="${OFS:-ofs}"
 port=$((20000 + RANDOM % 20000))
 senha="senha-de-teste-123"
 work=$(mktemp -d)
-mkdir -p "$work/blog-ofs"
-ln -s "$repo/ofsweb" "$work/ofsweb"
+mkdir -p "$work/ofs-apps/blog"
 ln -s "$repo/ofs-libs" "$work/ofs-libs"
-cp -r "$blog/blog.ofs" "$blog/wiki.ofs" "$blog/posts" "$blog/static" "$blog/wiki" "$work/blog-ofs/"
-sed -i "s/serve(app, 8090)/serve(app, $port)/" "$work/blog-ofs/blog.ofs"
+cp -r "$blog/blog.ofs" "$blog/wiki.ofs" "$blog/posts" "$blog/static" "$blog/wiki" "$work/ofs-apps/blog/"
+sed -i "s/serve(app, 8090)/serve(app, $port)/" "$work/ofs-apps/blog/blog.ofs"
 jar="$work/jar"
 
-(cd "$work/blog-ofs" && WIKI_SENHA="$senha" OFS_CRYSTALLIZE=0 NO_COLOR=1 OFS_PROGRESS=plain timeout 400 "$OFS" run blog.ofs >"$work/server.log" 2>&1) &
+(cd "$work/ofs-apps/blog" && WIKI_SENHA="$senha" OFS_CRYSTALLIZE=0 NO_COLOR=1 OFS_PROGRESS=plain timeout 400 "$OFS" run blog.ofs >"$work/server.log" 2>&1) &
 for _ in $(seq 1 120); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.25; done
 
 status=0
@@ -78,7 +77,7 @@ expect_code "bloqueado: senha certa tambem recusada" 429 -c "$work/jar2" -X POST
 has "Muitas tentativas" "pagina de bloqueio"
 [[ -e "$work/jar2" ]] && ! grep -q 'wk' "$work/jar2" && pass "bloqueado nao emite cookie" || fail "bloqueado emitiu cookie"
 
-if [[ -e "$work/blog-ofs/wiki/.chave" ]]; then pass "chave criada na primeira execucao"; else fail "chave nao criada"; fi
+if [[ -e "$work/ofs-apps/blog/wiki/.chave" ]]; then pass "chave criada na primeira execucao"; else fail "chave nao criada"; fi
 
 for owner in $(ss -ltnp 2>/dev/null | grep ":$port " | grep -o 'pid=[0-9]*' | cut -d= -f2); do kill "$owner" 2>/dev/null; done
 rm -rf "$work"
