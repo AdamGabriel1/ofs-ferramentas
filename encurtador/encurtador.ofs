@@ -1,0 +1,84 @@
+// Encurtador de links em 127.0.0.1. Rodar: ./rodar.sh [--porta=8091] [--db=links.db]
+attach {map}
+attach {chrono}
+attach {process}
+attach {ofsweb}
+attach {cli}
+attach {id_curto}
+attach {ratelimit}
+attach {F:sqlite/lib/sqlite.ofs}
+
+// Criados no main: inicializador global que chama funcao nao roda no ofs 3.0.27.
+forge _db: *stone = null;
+forge _limite: RateLimit;
+
+vein pagina(status: stone, corpo: obsidian) -> Response {
+    return ofsweb.html(status, "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Encurtador</title><body><h1>Encurtador</h1>"
+        + corpo + "<form method=\"post\" action=\"/\"><label>Endereço <input name=\"url\" type=\"url\" required size=\"50\"></label> <button>Encurtar</button></form></body></html>");
+}
+
+// So http(s) e ASCII visivel: a URL vai para o cabecalho Location, onde CR/LF injetaria cabecalhos.
+vein url_ok(u: obsidian) -> bool {
+    forge n: stone = ofs_str_len(u);
+    if (n > 2000) { return false; }
+    forge i: stone = 0;
+    while (i < n) {
+        forge c: stone = ofs_str_char_at(u, i);
+        if (c <= 32 || c >= 127) { return false; }
+        i = i + 1;
+    }
+    if (n > 7 && ofs_str_substr(u, 0, 7) == "http://") { return true; }
+    return n > 8 && ofs_str_substr(u, 0, 8) == "https://";
+}
+
+vein inicio(req: Request) -> Response { return pagina(200, ""); }
+
+vein criar(req: Request) -> Response {
+    // outro site aberto no navegador nao pode criar links aqui
+    forge origem: obsidian = ofsweb.header(req, "origin");
+    if (origem != "" && origem != "http://" + ofsweb.header(req, "host")) { return ofsweb.text(403, "origem recusada"); }
+    // shortcut: um balde global (o ofsweb nao expoe o IP); separar por cliente se for exposto na rede
+    if (!rl_permite(_limite, "criar", chrono.mono_ms())) { return ofsweb.text(429, "muitos pedidos, tente de novo"); }
+    forge u: obsidian = ofsweb.form(req, "url");
+    if (!url_ok(u)) { return pagina(400, "<p>Use um endereço http:// ou https:// válido.</p>"); }
+    forge id: obsidian = idc_legivel(7);
+    forge r: SqliteRes = sqlite_executa(_db, "INSERT INTO links (id, url) VALUES (?, ?)", [id, u]);
+    if (!r.ok) { return ofsweb.text(500, "nao gravei"); }
+    return pagina(201, "<p>Link curto: <a href=\"/" + id + "\">/" + id + "</a> (<a href=\"/" + id + "/info\">acessos</a>)</p>");
+}
+
+vein abrir(req: Request) -> Response {
+    forge id: obsidian = ofsweb.param(req, "id");
+    forge r: SqliteRes = sqlite_consulta(_db, "SELECT url FROM links WHERE id = ?", [id]);
+    if (!r.ok || ofs_array_len(r.linhas) == 0) { return ofsweb.text(404, "link nao encontrado"); }
+    sqlite_executa(_db, "UPDATE links SET acessos = acessos + 1 WHERE id = ?", [id]);
+    forge res: Response = ofsweb.text(302, "");
+    res.extra = "\r\nLocation: " + r.linhas[0].get("url", "");
+    return res;
+}
+
+vein info(req: Request) -> Response {
+    forge r: SqliteRes = sqlite_consulta(_db, "SELECT url, acessos FROM links WHERE id = ?", [ofsweb.param(req, "id")]);
+    if (!r.ok || ofs_array_len(r.linhas) == 0) { return ofsweb.text(404, "link nao encontrado"); }
+    return pagina(200, "<p>Destino: " + ofsweb.html_esc(r.linhas[0].get("url", "")) + "</p><p>Acessos: " + r.linhas[0].get("acessos", "0") + "</p>");
+}
+
+core main() {
+    forge ks: Array<obsidian> = [];
+    forge vs: Array<obsidian> = [];
+    forge pos: Array<obsidian> = [];
+    cli_parse(process.args(), ks, vs, pos);
+    _db = sqlite_abre(cli_opcao(ks, vs, "db", "links.db"));
+    if (_db == null) { echo("nao abri o banco"); ofs_exit(1); }
+    forge t: SqliteRes = sqlite_executa(_db, "CREATE TABLE IF NOT EXISTS links (id TEXT PRIMARY KEY, url TEXT NOT NULL, acessos INTEGER NOT NULL DEFAULT 0)", []);
+    if (!t.ok) { echo(t.erro); ofs_exit(1); }
+    _limite = rl_nova(20, 1, 4);
+    forge app = ofsweb.app();
+    ofsweb.get(app, "/", inicio);
+    ofsweb.post(app, "/", criar);
+    ofsweb.get(app, "/:id", abrir);
+    ofsweb.get(app, "/:id/info", info);
+    forge porta: stone = ofs_obsidian_to_stone(cli_opcao(ks, vs, "porta", "8091"));
+    echo("http://127.0.0.1:" + porta);
+    if (ofsweb.serve(app, porta) != 0) { echo("porta ocupada"); ofs_exit(1); }
+}

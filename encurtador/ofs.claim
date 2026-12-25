@@ -1,0 +1,11 @@
+# ofs.claim: manifesto do projeto (ofs quarry). Faixas: ^1.2, ~1.2.3, 1.x, 1.2.3
+name = encurtador-ofs
+version = 0.1.0
+
+[deps]
+ofsweb = ^0.1.0
+cli = ^0.1.0
+id-curto = ^0.1.0
+ratelimit = ^0.1.1
+sqlite = ^0.1.0
+regex = ^0.1.0
