@@ -1,0 +1,248 @@
+// Financas pessoais: importa extrato (OFX ou CSV) para um sqlite local e gera o relatorio do mes.
+// Uso: ./financas importar <arquivo> | relatorio [--mes=AAAA-MM]   (opcoes: --db=, --regras=)
+attach {fs}
+attach {map}
+attach {process}
+attach {chrono}
+attach {cli}
+attach {csv}
+attach {decimal}
+attach {ofx}
+attach {F:sqlite/lib/sqlite.ofs}
+attach {tabela}
+
+monolith Lanc { chave: obsidian  data: obsidian  centavos: stone  descricao: obsidian }
+
+vein morre(msg: obsidian) -> void { echo("erro: " + msg); ofs_exit(1); }
+
+vein roda(db: *stone, sql: obsidian, p: Array<obsidian>) -> SqliteRes {
+    forge r: SqliteRes = sqlite_consulta(db, sql, p);
+    if (!r.ok) { morre(r.erro); }
+    return r;
+}
+
+// Troca caracteres de controle por espaco (quebrariam a tabela e o terminal).
+vein limpa(s: obsidian) -> obsidian {
+    forge r: obsidian = "";
+    forge i: stone = 0;
+    while (i < ofs_str_len(s)) {
+        forge c: stone = ofs_str_char_at(s, i);
+        if ((c >= 0 && c < 32) || c == 127) { r = r + " "; } else { r = r + ofs_str_substr(s, i, 1); }
+        i = i + 1;
+    }
+    return r;
+}
+
+vein novo_lanc(chave: obsidian, data: obsidian, centavos: stone, descricao: obsidian) -> Lanc {
+    forge l: Lanc;
+    l.chave = chave; l.data = data; l.centavos = centavos; l.descricao = limpa(descricao);
+    return l;
+}
+
+// "AAAA-MM-DD" ou "DD/MM/AAAA" para "AAAA-MM-DD"; "" se invalida.
+vein data_iso(s: obsidian) -> obsidian {
+    forge d: obsidian = s;
+    if (ofs_str_len(s) == 10) {
+        if (ofs_str_char_at(s, 2) == 47 && ofs_str_char_at(s, 5) == 47) {
+            d = ofs_str_substr(s, 6, 4) + "-" + ofs_str_substr(s, 3, 2) + "-" + ofs_str_substr(s, 0, 2);
+        }
+    }
+    if (ofs_str_len(d) != 10) { return ""; }
+    if (chrono.parse_iso(d) == chrono.BAD_TIME) { return ""; }
+    return d;
+}
+
+// Com virgula, o ponto e separador de milhar: "1.234,56". Mais de 2 casas apos a virgula e recusado.
+vein valor_br(s: obsidian) -> OfxValor {
+    forge virgula: stone = -1;
+    forge i: stone = 0;
+    while (i < ofs_str_len(s)) { if (ofs_str_char_at(s, i) == 44) { virgula = i; } i = i + 1; }
+    if (virgula < 0) { return ofx_valor(s); }
+    if (ofs_str_len(s) - virgula > 3) { return ofx_valor("x"); }
+    forge t: obsidian = "";
+    i = 0;
+    while (i < ofs_str_len(s)) { if (ofs_str_char_at(s, i) != 46) { t = t + ofs_str_substr(s, i, 1); } i = i + 1; }
+    return ofx_valor(t);
+}
+
+vein le_ofx(texto: obsidian, saida: Array<Lanc>) -> void {
+    forge r: OfxRes = ofx_ler(texto);
+    if (!r.ok) { morre(r.erro); }
+    forge i: stone = 0;
+    while (i < ofs_array_len(r.contas)) {
+        forge c: OfxConta = r.contas[i];
+        forge j: stone = 0;
+        while (j < ofs_array_len(c.lancamentos)) {
+            forge l: OfxLanc = c.lancamentos[j];
+            forge desc: obsidian = l.memo;
+            if (desc == "") { desc = l.nome; }
+            forge id: obsidian = l.id;
+            if (id == "") { id = l.data + "|" + l.centavos + "|" + desc + "|" + j; }
+            ofs_array_push(saida, novo_lanc("ofx|" + c.banco + "|" + c.conta + "|" + id, l.data, l.centavos, desc));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+// CSV com cabecalho e colunas data, descricao, valor. Separador ";" ou ",".
+vein le_csv(texto: obsidian, saida: Array<Lanc>) -> void {
+    forge sep: stone = 44;
+    forge i: stone = 0;
+    while (i < ofs_str_len(texto)) {
+        forge c: stone = ofs_str_char_at(texto, i);
+        if (c == 10) { break; }
+        if (c == 59) { sep = 59; break; }
+        i = i + 1;
+    }
+    forge campos: Array<obsidian> = [];
+    forge tam: Array<stone> = [];
+    forge r: CsvRes = csv_parse(texto, sep, campos, tam);
+    if (!r.ok) { morre("CSV invalido na linha " + r.erro_linha); }
+    // vezes que a mesma linha ja apareceu: duas compras iguais no dia sao dois lancamentos
+    forge vistos: Map<obsidian, obsidian> = map.new<obsidian, obsidian>();
+    forge pos: stone = 0;
+    forge n: stone = 0;
+    while (n < ofs_array_len(tam)) {
+        forge t: stone = tam[n];
+        if (n > 0 && !(t == 1 && campos[pos] == "")) {
+            if (t != 3) { morre("linha " + (n + 1) + ": esperado data, descricao, valor"); }
+            forge data: obsidian = data_iso(campos[pos]);
+            if (data == "") { morre("linha " + (n + 1) + ": data invalida: " + campos[pos]); }
+            forge v: OfxValor = valor_br(campos[pos + 2]);
+            if (!v.ok) { morre("linha " + (n + 1) + ": valor invalido: " + campos[pos + 2]); }
+            forge base: obsidian = "csv|" + data + "|" + v.centavos + "|" + campos[pos + 1];
+            forge vez: obsidian = vistos.get(base, "") + "+";
+            vistos.set(base, vez);
+            ofs_array_push(saida, novo_lanc(base + "|" + ofs_str_len(vez), data, v.centavos, campos[pos + 1]));
+        }
+        pos = pos + t;
+        n = n + 1;
+    }
+}
+
+vein conta_linhas(db: *stone) -> obsidian {
+    forge r: SqliteRes = roda(db, "SELECT COUNT(*) AS n FROM lancamentos", []);
+    return r.linhas[0].get("n", "0");
+}
+
+vein importar(db: *stone, arquivo: obsidian) -> void {
+    if (!fs.is_file(arquivo)) { morre("arquivo nao encontrado: " + arquivo); }
+    forge texto: obsidian = fs.read(arquivo);
+    forge ls: Array<Lanc> = [];
+    // le e valida tudo antes de gravar: arquivo com erro nao entra pela metade
+    if (ofs_str_upper(arquivo) == ofs_str_upper(ofs_str_substr(arquivo, 0, ofs_str_len(arquivo) - 4)) + ".CSV") { le_csv(texto, ls); }
+    else { le_ofx(texto, ls); }
+    forge antes: obsidian = conta_linhas(db);
+    roda(db, "BEGIN", []);
+    forge i: stone = 0;
+    while (i < ofs_array_len(ls)) {
+        forge l: Lanc = ls[i];
+        roda(db, "INSERT OR IGNORE INTO lancamentos (chave, data, centavos, descricao) VALUES (?, ?, ?, ?)", [l.chave, l.data, "" + l.centavos, l.descricao]);
+        i = i + 1;
+    }
+    roda(db, "COMMIT", []);
+    echo("lidos: " + ofs_array_len(ls) + ", total antes: " + antes + ", total agora: " + conta_linhas(db));
+}
+
+// Primeira regra "trecho=categoria" cujo trecho aparece na descricao (sem diferenciar maiusculas ASCII).
+vein categoria(desc: obsidian, trechos: Array<obsidian>, cats: Array<obsidian>) -> obsidian {
+    forge d: obsidian = ofs_str_upper(desc);
+    forge i: stone = 0;
+    while (i < ofs_array_len(trechos)) {
+        if (_ofx_acha(d, trechos[i], 0) >= 0) { return cats[i]; }
+        i = i + 1;
+    }
+    return "outros";
+}
+
+vein le_regras(arquivo: obsidian, trechos: Array<obsidian>, cats: Array<obsidian>) -> void {
+    if (!fs.is_file(arquivo)) { return; }
+    forge t: obsidian = fs.read(arquivo) + "\n";
+    forge ini: stone = 0;
+    forge i: stone = 0;
+    while (i < ofs_str_len(t)) {
+        if (ofs_str_char_at(t, i) == 10) {
+            forge linha: obsidian = _ofx_apara(ofs_str_substr(t, ini, i - ini));
+            forge eq: stone = _ofx_acha(linha, "=", 0);
+            if (eq > 0 && ofs_str_char_at(linha, 0) != 35) {
+                ofs_array_push(trechos, ofs_str_upper(_ofx_apara(ofs_str_substr(linha, 0, eq))));
+                ofs_array_push(cats, _ofx_apara(ofs_str_substr(linha, eq + 1, ofs_str_len(linha) - eq - 1)));
+            }
+            ini = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
+vein reais(c: stone) -> obsidian { return decimal.formatar(decimal.de_inteiro(c, 2)); }
+
+vein inteiro(s: obsidian) -> stone { return decimal.ler(s).valor; }
+
+vein relatorio(db: *stone, mes: obsidian, regras: obsidian) -> void {
+    forge trechos: Array<obsidian> = [];
+    forge cats: Array<obsidian> = [];
+    le_regras(regras, trechos, cats);
+    forge r: SqliteRes = roda(db, "SELECT data, descricao, centavos FROM lancamentos WHERE substr(data, 1, 7) = ? ORDER BY data, id", [mes]);
+    if (ofs_array_len(r.linhas) == 0) { echo("nenhum lancamento em " + mes); return; }
+    forge celulas: Array<obsidian> = [];
+    forge nomes: Array<obsidian> = [];
+    forge somas: Array<stone> = [];
+    forge entradas: stone = 0;
+    forge saidas: stone = 0;
+    forge i: stone = 0;
+    while (i < ofs_array_len(r.linhas)) {
+        forge desc: obsidian = r.linhas[i].get("descricao", "");
+        forge c: stone = inteiro(r.linhas[i].get("centavos", "0"));
+        forge cat: obsidian = categoria(desc, trechos, cats);
+        ofs_array_push(celulas, r.linhas[i].get("data", ""));
+        ofs_array_push(celulas, desc);
+        ofs_array_push(celulas, cat);
+        ofs_array_push(celulas, reais(c));
+        if (c > 0) { entradas = entradas + c; } else { saidas = saidas + c; }
+        forge j: stone = 0;
+        while (j < ofs_array_len(nomes)) { if (nomes[j] == cat) { break; } j = j + 1; }
+        if (j == ofs_array_len(nomes)) { ofs_array_push(nomes, cat); ofs_array_push(somas, c); }
+        else { somas[j] = somas[j] + c; }
+        i = i + 1;
+    }
+    tabela_imprime(["data", "descricao", "categoria", "valor"], celulas, 4, [0, 0, 0, 1]);
+    forge resumo: Array<obsidian> = [];
+    i = 0;
+    while (i < ofs_array_len(nomes)) { ofs_array_push(resumo, nomes[i]); ofs_array_push(resumo, reais(somas[i])); i = i + 1; }
+    tabela_imprime(["categoria", "total"], resumo, 2, [0, 1]);
+    echo("entradas: " + reais(entradas));
+    echo("saidas:   " + reais(saidas));
+    echo("saldo:    " + reais(entradas + saidas));
+}
+
+// Mes corrente em UTC, "AAAA-MM".
+vein mes_atual() -> obsidian {
+    forge d: DateTime = chrono.utc(chrono.unix());
+    forge m: obsidian = "" + d.month;
+    if (d.month < 10) { m = "0" + m; }
+    return "" + d.year + "-" + m;
+}
+
+core main() {
+    forge todos: Array<obsidian> = process.args();
+    forge args: Array<obsidian> = [];
+    forge i: stone = 1;
+    while (i < ofs_array_len(todos)) { ofs_array_push(args, todos[i]); i = i + 1; }
+    forge ks: Array<obsidian> = [];
+    forge vs: Array<obsidian> = [];
+    forge pos: Array<obsidian> = [];
+    cli_parse(args, ks, vs, pos);
+    forge cmd: obsidian = "";
+    if (ofs_array_len(pos) > 0) { cmd = pos[0]; }
+    if (!(cmd == "importar" && ofs_array_len(pos) == 2) && !(cmd == "relatorio" && ofs_array_len(pos) == 1)) {
+        echo("uso: financas importar <arquivo.ofx|.csv> | relatorio [--mes=AAAA-MM]   [--db=ARQ] [--regras=ARQ]");
+        ofs_exit(2);
+    }
+    forge db: *stone = sqlite_abre(cli_opcao(ks, vs, "db", "financas.db"));
+    if (db == null) { morre("nao abri o banco"); }
+    roda(db, "CREATE TABLE IF NOT EXISTS lancamentos (id INTEGER PRIMARY KEY, chave TEXT UNIQUE NOT NULL, data TEXT NOT NULL, centavos INTEGER NOT NULL, descricao TEXT NOT NULL)", []);
+    if (cmd == "importar") { importar(db, pos[1]); }
+    else { relatorio(db, cli_opcao(ks, vs, "mes", mes_atual()), cli_opcao(ks, vs, "regras", "categorias.txt")); }
+    sqlite_fecha(db);
+}
