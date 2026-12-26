@@ -9,7 +9,7 @@ Aplicativos escritos em OFS (Obsidian Fault Script). Todos rodam no seu computad
 | `financas/` | Importa extratos OFX e CSV e resume o mês por categoria | `bash financas/tests/run.sh` |
 | `gerador-blog/` | Gera um blog estático a partir de Markdown | `bash gerador-blog/tests/run.sh` |
 
-O `blog/` espera o repositório `ofs-libs` ao lado deste. Os outros instalam as dependências pelo `ofs.lode`.
+O `blog/` espera o repositório `ofs-libs` ao lado de `ofs-ferramentas`. Os outros instalam as dependências pelo `ofs.lode`.
 
 ## Origem
 

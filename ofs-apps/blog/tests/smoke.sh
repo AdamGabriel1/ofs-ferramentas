@@ -5,16 +5,16 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 blog="$(pwd)"
-repo="$(cd ../.. && pwd)"
+repo="$(cd ../../.. && pwd)"
 OFS="${OFS:-ofs}"
 port=$((20000 + RANDOM % 20000))
 work=$(mktemp -d)
-mkdir -p "$work/ofs-apps/blog"
+mkdir -p "$work/ofs-ferramentas/ofs-apps/blog"
 ln -s "$repo/ofs-libs" "$work/ofs-libs"
-cp -r "$blog/blog.ofs" "$blog/wiki.ofs" "$blog/posts" "$blog/static" "$blog/wiki" "$work/ofs-apps/blog/"
-sed -i "s/serve(app, 8090)/serve(app, $port)/" "$work/ofs-apps/blog/blog.ofs"
+cp -r "$blog/blog.ofs" "$blog/wiki.ofs" "$blog/posts" "$blog/static" "$blog/wiki" "$work/ofs-ferramentas/ofs-apps/blog/"
+sed -i "s/serve(app, 8090)/serve(app, $port)/" "$work/ofs-ferramentas/ofs-apps/blog/blog.ofs"
 
-(cd "$work/ofs-apps/blog" && WIKI_SENHA="senha-de-teste-123" OFS_CRYSTALLIZE=0 NO_COLOR=1 OFS_PROGRESS=plain timeout 300 "$OFS" run blog.ofs >"$work/server.log" 2>&1) &
+(cd "$work/ofs-ferramentas/ofs-apps/blog" && WIKI_SENHA="senha-de-teste-123" OFS_CRYSTALLIZE=0 NO_COLOR=1 OFS_PROGRESS=plain timeout 300 "$OFS" run blog.ofs >"$work/server.log" 2>&1) &
 for _ in $(seq 1 120); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.25; done
 
 status=0
