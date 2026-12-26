@@ -1,0 +1,414 @@
+// Wiki: paginas Markdown em wiki/*.md. Leitura livre; edicao so com login do administrador.
+// Modulo anexado por blog.ofs (usa os nomes dele: md_html_esc, titulo_do, attach de ofsweb/markdown/csrf/cookies).
+//
+// Decisoes (ver README):
+//   - Login com senha unica em WIKI_SENHA (12+ caracteres), comparada em tempo constante.
+//     PBKDF2 do pacote senha levaria minutos por login neste ofs, por isso nao e usado.
+//   - Sessao = cookie "wk" assinado (cookies-assinados), sem estado no servidor.
+//   - Chave de assinatura e de CSRF: wiki/.chave, 32 bytes aleatorios criados na primeira execucao.
+//   - Paginas: wiki/<slug>.md, slug so com [a-z0-9-]. Lista de paginas: wiki/indice.txt.
+
+// Slug de pagina: [a-z0-9-], de 1 a 80 caracteres, sem '-' no inicio.
+vein wk_slug_ok(s: obsidian) -> bool {
+    if (ofs_str_len(s) == 0 || ofs_str_len(s) > 80) { return false; }
+    if (ofs_str_char_at(s, 0) == 45) { return false; }
+    forge i = 0;
+    while (i < ofs_str_len(s)) {
+        forge c = ofs_str_char_at(s, i);
+        if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) { return false; }
+        i++;
+    }
+    return true;
+}
+
+vein wk_caminho(slug: obsidian) -> obsidian {
+    return "wiki/" + slug + ".md";
+}
+
+// Chave de 32 bytes (64 hex) guardada em wiki/.chave; criada se nao existir.
+// shortcut: chave em arquivo local, nao rotacionada; upgrade para cofre de segredos se a wiki sair da maquina.
+vein wk_chave() -> obsidian {
+    if (fs.exists("wiki/.chave")) { return fs.read("wiki/.chave"); }
+    forge k = random.secure_bytes(32);
+    fs.write("wiki/.chave", k);
+    return k;
+}
+
+// Verdadeiro se o cookie "wk" existe e a assinatura confere com valor "admin".
+vein wk_logado(req: Request) -> bool {
+    return cookie_verifica(ofsweb.cookie(req, "wk"), wk_chave()) == "admin";
+}
+
+// Senha correta se igual a WIKI_SENHA (que precisa ter 12+ caracteres, conferido na inicializacao).
+vein wk_senha_ok(senha: obsidian) -> bool {
+    forge esperada: obsidian = getenv("WIKI_SENHA");
+    if (ofs_str_len(esperada) < 12) { return false; }
+    return hmac_igual_ct(senha, esperada);
+}
+
+// Texto sem CR (o formulario do navegador manda CRLF).
+vein wk_sem_cr(s: obsidian) -> obsidian {
+    forge out = "";
+    forge i = 0;
+    while (i < ofs_str_len(s)) {
+        forge c = ofs_str_char_at(s, i);
+        if (c != 13) { out = out + ofs_str_substr(s, i, 1); }
+        i++;
+    }
+    return out;
+}
+
+// Linhas de um texto (sem vazias).
+vein wk_linhas(texto: obsidian) -> Array<obsidian> {
+    forge out: Array<obsidian> = [];
+    forge ini = 0;
+    forge i = 0;
+    while (i <= ofs_str_len(texto)) {
+        if (i == ofs_str_len(texto) || ofs_str_char_at(texto, i) == 10) {
+            if (i > ini) { ofs_array_push(out, ofs_str_substr(texto, ini, i - ini)); }
+            ini = i + 1;
+        }
+        i++;
+    }
+    return out;
+}
+
+vein wk_ler_indice() -> obsidian {
+    if (!fs.exists("wiki/indice.txt")) { return ""; }
+    return fs.read("wiki/indice.txt");
+}
+
+// Acrescenta o slug ao indice (chamado so ao criar pagina nova).
+vein wk_indice_acrescenta(slug: obsidian) -> bool {
+    return fs.write("wiki/indice.txt", wk_ler_indice() + slug + "\n");
+}
+
+vein wk_redir(url: obsidian) -> Response {
+    forge r = ofsweb.respond(303, "text/plain; charset=utf-8", "");
+    r.extra = r.extra + "\r\nLocation: " + url;
+    return r;
+}
+
+vein wk_pagina(titulo: obsidian, corpo: obsidian, logado: bool) -> obsidian {
+    forge acao = "<a href=\"/entrar\">Entrar</a>";
+    if (logado) { acao = "<form method=\"post\" action=\"/sair\" style=\"display:inline\"><button>Sair</button></form>"; }
+    return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+        + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        + "<title>" + md_html_esc(titulo) + " · Wiki</title>"
+        + "<link rel=\"stylesheet\" href=\"/style.css\"></head><body>"
+        + "<header><a href=\"/\">Blog</a> · <a href=\"/wiki\">Wiki</a> · <a href=\"/busca\">Buscar</a> · " + acao + "</header><main>"
+        + corpo + "</main></body></html>";
+}
+
+vein wk_index(req: Request) -> Response {
+    forge slugs = wk_linhas(wk_ler_indice());
+    forge itens = "";
+    forge i = 0;
+    while (i < ofs_array_len(slugs)) {
+        forge s: obsidian = ofs_array_get(slugs, i);
+        if (wk_slug_ok(s) && fs.exists(wk_caminho(s))) {
+            forge md = fs.read(wk_caminho(s));
+            itens = itens + "<li><a href=\"/wiki/" + s + "\">" + md_html_esc(titulo_do(md, s)) + "</a></li>";
+        }
+        i++;
+    }
+    forge novo = "";
+    if (wk_logado(req)) { novo = "<p><a href=\"/novo\">Nova pagina</a></p>"; }
+    return ofsweb.html(200, wk_pagina("Wiki", "<h1>Wiki</h1>" + novo + "<ul>" + itens + "</ul>", wk_logado(req)));
+}
+
+vein wk_ver(req: Request) -> Response {
+    forge s = ofsweb.param(req, "slug");
+    if (!wk_slug_ok(s) || !fs.exists(wk_caminho(s))) {
+        return ofsweb.html(404, wk_pagina("Nao encontrada", "<h1>Pagina nao encontrada</h1>", wk_logado(req)));
+    }
+    forge md = fs.read(wk_caminho(s));
+    forge ed = "";
+    if (wk_logado(req)) { ed = "<p><a href=\"/wiki/" + s + "/editar\">Editar</a></p>"; }
+    return ofsweb.html(200, wk_pagina(titulo_do(md, s), ed + markdown_html(wk_com_links(md)), wk_logado(req)));
+}
+
+vein wk_form_editar(slug: obsidian, texto: obsidian, token: obsidian) -> obsidian {
+    return "<h1>Editar " + md_html_esc(slug) + "</h1>"
+        + "<form method=\"post\" action=\"/wiki/" + slug + "/editar\">"
+        + "<input type=\"hidden\" name=\"csrf\" value=\"" + md_html_esc(token) + "\">"
+        + "<textarea name=\"texto\" rows=\"24\" style=\"width:100%\">" + md_html_esc(texto) + "</textarea>"
+        + "<p><button>Salvar</button></p></form>";
+}
+
+vein wk_editar_get(req: Request) -> Response {
+    if (!wk_logado(req)) { return wk_redir("/entrar"); }
+    forge s = ofsweb.param(req, "slug");
+    if (!wk_slug_ok(s)) {
+        return ofsweb.html(400, wk_pagina("Nome invalido", "<h1>Nome de pagina invalido</h1>", true));
+    }
+    forge texto = "";
+    if (fs.exists(wk_caminho(s))) { texto = fs.read(wk_caminho(s)); }
+    // ?versao=n: abre o texto de uma versao antiga (restaurar = salvar)
+    forge versao = ofsweb.query(req, "versao");
+    if (ofs_str_len(versao) > 0) {
+        if (!wk_numero_ok(versao) || !fs.exists(wk_versao_caminho(s, versao))) {
+            return ofsweb.html(404, wk_pagina("Versao nao encontrada", "<h1>Versao nao encontrada</h1>", true));
+        }
+        texto = fs.read(wk_versao_caminho(s, versao));
+    }
+    forge token = csrf_gera(ofsweb.cookie(req, "wk"), wk_chave());
+    return ofsweb.html(200, wk_pagina("Editar " + s, wk_form_editar(s, texto, token), true));
+}
+
+vein wk_editar_post(req: Request) -> Response {
+    if (!wk_logado(req)) { return wk_redir("/entrar"); }
+    forge s = ofsweb.param(req, "slug");
+    if (!wk_slug_ok(s)) {
+        return ofsweb.html(400, wk_pagina("Nome invalido", "<h1>Nome de pagina invalido</h1>", true));
+    }
+    if (!csrf_verifica(ofsweb.form(req, "csrf"), ofsweb.cookie(req, "wk"), wk_chave())) {
+        return ofsweb.html(403, wk_pagina("Formulario invalido", "<h1>Formulario expirado: abra a edicao de novo</h1>", true));
+    }
+    forge texto = wk_sem_cr(ofsweb.form(req, "texto"));
+    if (ofs_str_len(texto) > 60000) {
+        return ofsweb.html(413, wk_pagina("Texto grande", "<h1>Pagina grande demais (limite de 60000 caracteres)</h1>", true));
+    }
+    if (!fs.exists(wk_caminho(s))) {
+        if (!wk_indice_acrescenta(s)) {
+            return ofsweb.html(500, wk_pagina("Erro", "<h1>Nao foi possivel atualizar o indice</h1>", true));
+        }
+    }
+    // guarda a versao anterior antes de sobrescrever (historico)
+    if (fs.exists(wk_caminho(s))) {
+        if (!wk_guarda_versao(s, fs.read(wk_caminho(s)))) {
+            return ofsweb.html(500, wk_pagina("Erro", "<h1>Nao foi possivel guardar o historico</h1>", true));
+        }
+    }
+    if (!fs.write(wk_caminho(s), texto)) {
+        return ofsweb.html(500, wk_pagina("Erro", "<h1>Nao foi possivel salvar a pagina</h1>", true));
+    }
+    return wk_redir("/wiki/" + s);
+}
+
+vein wk_novo_get(req: Request) -> Response {
+    if (!wk_logado(req)) { return wk_redir("/entrar"); }
+    forge token = csrf_gera(ofsweb.cookie(req, "wk"), wk_chave());
+    forge corpo = "<h1>Nova pagina</h1><form method=\"post\" action=\"/novo\">"
+        + "<input type=\"hidden\" name=\"csrf\" value=\"" + md_html_esc(token) + "\">"
+        + "<p>Nome (so letras minusculas, numeros e hifen): <input name=\"slug\" required></p>"
+        + "<p><button>Criar</button></p></form>";
+    return ofsweb.html(200, wk_pagina("Nova pagina", corpo, true));
+}
+
+vein wk_novo_post(req: Request) -> Response {
+    if (!wk_logado(req)) { return wk_redir("/entrar"); }
+    if (!csrf_verifica(ofsweb.form(req, "csrf"), ofsweb.cookie(req, "wk"), wk_chave())) {
+        return ofsweb.html(403, wk_pagina("Formulario invalido", "<h1>Formulario expirado: abra a pagina de novo</h1>", true));
+    }
+    forge s = ofsweb.form(req, "slug");
+    if (!wk_slug_ok(s)) {
+        return ofsweb.html(400, wk_pagina("Nome invalido", "<h1>Nome invalido: use so letras minusculas, numeros e hifen</h1>", true));
+    }
+    return wk_redir("/wiki/" + s + "/editar");
+}
+
+vein wk_entrar_get(req: Request) -> Response {
+    forge corpo = "<h1>Entrar</h1><form method=\"post\" action=\"/entrar\">"
+        + "<p>Senha: <input type=\"password\" name=\"senha\" required></p>"
+        + "<p><button>Entrar</button></p></form>";
+    return ofsweb.html(200, wk_pagina("Entrar", corpo, false));
+}
+
+// ----- limite de tentativas de login ---------------------------------------------------
+// Estado em wiki/.falhas: "<falhas>\n<unix da ultima falha>\n". 5 falhas seguidas bloqueiam
+// o login por 15 minutos (global: a wiki tem um so administrador). Sucesso zera.
+// shortcut: contador em arquivo, sem IP (um administrador so); upgrade para limite por origem se houver mais contas.
+
+vein wk_falhas_grava(n: stone, quando: stone) -> bool {
+    return fs.write("wiki/.falhas", ofs_stone_to_obsidian(n) + "\n" + ofs_stone_to_obsidian(quando) + "\n");
+}
+
+// Verdadeiro se ha 5+ falhas e a ultima foi ha menos de 15 minutos.
+vein wk_bloqueado() -> bool {
+    if (!fs.exists("wiki/.falhas")) { return false; }
+    forge l = wk_linhas(fs.read("wiki/.falhas"));
+    if (ofs_array_len(l) < 2) { return false; }
+    forge n = ofs_obsidian_to_stone(ofs_array_get(l, 0));
+    forge quando = ofs_obsidian_to_stone(ofs_array_get(l, 1));
+    return n >= 5 && chrono.unix() - quando < 900;
+}
+
+// Soma uma falha; depois de 15 minutos sem falha a contagem recomeca do zero.
+vein wk_registra_falha() -> bool {
+    forge n: stone = 0;
+    forge agora = chrono.unix();
+    if (fs.exists("wiki/.falhas")) {
+        forge l = wk_linhas(fs.read("wiki/.falhas"));
+        if (ofs_array_len(l) >= 2) {
+            n = ofs_obsidian_to_stone(ofs_array_get(l, 0));
+            if (agora - ofs_obsidian_to_stone(ofs_array_get(l, 1)) >= 900) { n = 0; }
+        }
+    }
+    return wk_falhas_grava(n + 1, agora);
+}
+
+vein wk_entrar_post(req: Request) -> Response {
+    if (wk_bloqueado()) {
+        return ofsweb.html(429, wk_pagina("Bloqueado", "<h1>Muitas tentativas</h1><p>Espere 15 minutos e tente de novo.</p>", false));
+    }
+    if (!wk_senha_ok(ofsweb.form(req, "senha"))) {
+        wk_registra_falha();
+        return ofsweb.html(401, wk_pagina("Senha incorreta", "<h1>Senha incorreta</h1>", false));
+    }
+    wk_falhas_grava(0, 0);
+    forge r = wk_redir("/");
+    return ofsweb.set_cookie(r, "wk", cookie_assina("admin", wk_chave()));
+}
+
+vein wk_sair(req: Request) -> Response {
+    return ofsweb.clear_cookie(wk_redir("/"), "wk");
+}
+
+// ----- links entre paginas: [[pagina]] vira [pagina](/wiki/pagina) -------------------
+// shortcut: [[...]] dentro de bloco de codigo tambem vira link; upgrade se a wiki ganhar codigo escapado.
+
+// Posicao do "]]" a partir de desde, ou -1.
+vein wk_acha_fecha(s: obsidian, desde: stone) -> stone {
+    forge i = desde;
+    while (i + 1 < ofs_str_len(s)) {
+        if (ofs_str_char_at(s, i) == 93 && ofs_str_char_at(s, i + 1) == 93) { return i; }
+        i++;
+    }
+    return -1;
+}
+
+vein wk_com_links(texto: obsidian) -> obsidian {
+    forge out = "";
+    forge i = 0;
+    while (i < ofs_str_len(texto)) {
+        forge trocou = false;
+        if (i + 1 < ofs_str_len(texto) && ofs_str_char_at(texto, i) == 91 && ofs_str_char_at(texto, i + 1) == 91) {
+            forge fim = wk_acha_fecha(texto, i + 2);
+            if (fim > i + 2) {
+                forge s = ofs_str_substr(texto, i + 2, fim - (i + 2));
+                if (wk_slug_ok(s)) {
+                    out = out + "[" + s + "](/wiki/" + s + ")";
+                    i = fim + 2;
+                    trocou = true;
+                }
+            }
+        }
+        if (!trocou) {
+            out = out + ofs_str_substr(texto, i, 1);
+            i++;
+        }
+    }
+    return out;
+}
+
+// ----- historico de versoes -------------------------------------------------------------
+// Cada gravacao guarda o texto anterior em wiki/versoes/<slug>.<n>.md; o contador fica em wiki/versoes/<slug>.n.
+
+vein wk_numero_ok(s: obsidian) -> bool {
+    if (ofs_str_len(s) == 0 || ofs_str_len(s) > 6) { return false; }
+    forge i = 0;
+    while (i < ofs_str_len(s)) {
+        forge c = ofs_str_char_at(s, i);
+        if (c < 48 || c > 57) { return false; }
+        i++;
+    }
+    return true;
+}
+
+vein wk_versao_caminho(slug: obsidian, n: obsidian) -> obsidian {
+    return "wiki/versoes/" + slug + "." + n + ".md";
+}
+
+vein wk_ler_n(slug: obsidian) -> stone {
+    if (!fs.exists("wiki/versoes/" + slug + ".n")) { return 0; }
+    return ofs_obsidian_to_stone(fs.read("wiki/versoes/" + slug + ".n"));
+}
+
+vein wk_guarda_versao(slug: obsidian, antigo: obsidian) -> bool {
+    forge ns = ofs_stone_to_obsidian(wk_ler_n(slug) + 1);
+    if (!fs.write(wk_versao_caminho(slug, ns), antigo)) { return false; }
+    return fs.write("wiki/versoes/" + slug + ".n", ns);
+}
+
+vein wk_historico(req: Request) -> Response {
+    forge s = ofsweb.param(req, "slug");
+    if (!wk_slug_ok(s) || !fs.exists(wk_caminho(s))) {
+        return ofsweb.html(404, wk_pagina("Nao encontrada", "<h1>Pagina nao encontrada</h1>", wk_logado(req)));
+    }
+    forge itens = "";
+    forge i = wk_ler_n(s);
+    while (i >= 1) {
+        forge k = ofs_stone_to_obsidian(i);
+        itens = itens + "<li><a href=\"/wiki/" + s + "/versao/" + k + "\">versao " + k + "</a></li>";
+        i--;
+    }
+    return ofsweb.html(200, wk_pagina("Historico de " + s,
+        "<h1>Historico de " + md_html_esc(s) + "</h1><p><a href=\"/wiki/" + s + "\">Pagina atual</a></p><ul>" + itens + "</ul>",
+        wk_logado(req)));
+}
+
+vein wk_versao_ver(req: Request) -> Response {
+    forge s = ofsweb.param(req, "slug");
+    forge n = ofsweb.param(req, "n");
+    if (!wk_slug_ok(s) || !wk_numero_ok(n) || !fs.exists(wk_versao_caminho(s, n))) {
+        return ofsweb.html(404, wk_pagina("Versao nao encontrada", "<h1>Versao nao encontrada</h1>", wk_logado(req)));
+    }
+    forge md = fs.read(wk_versao_caminho(s, n));
+    forge acoes = "<p><a href=\"/wiki/" + s + "/editar?versao=" + n + "\">Abrir no editor</a> · <a href=\"/wiki/" + s + "/historico\">Historico</a></p>";
+    return ofsweb.html(200, wk_pagina("Versao " + n + " de " + s, acoes + markdown_html(wk_com_links(md)), wk_logado(req)));
+}
+
+// ----- busca ------------------------------------------------------------------------
+
+// Letra minuscula de um codigo de caractere ASCII (busca sem diferenciar maiusculas).
+vein wk_baixa(c: stone) -> stone {
+    if (c >= 65 && c <= 90) { return c + 32; }
+    return c;
+}
+
+// Verdadeiro se `agulha` aparece em `hay`, sem diferenciar maiusculas.
+vein wk_contem(hay: obsidian, agulha: obsidian) -> bool {
+    forge n = ofs_str_len(hay);
+    forge m = ofs_str_len(agulha);
+    if (m == 0) { return true; }
+    forge i = 0;
+    while (i + m <= n) {
+        forge j = 0;
+        forge casa = true;
+        while (j < m) {
+            if (wk_baixa(ofs_str_char_at(hay, i + j)) != wk_baixa(ofs_str_char_at(agulha, j))) {
+                casa = false;
+                break;
+            }
+            j++;
+        }
+        if (casa) { return true; }
+        i++;
+    }
+    return false;
+}
+
+vein wk_busca(req: Request) -> Response {
+    forge q = ofsweb.query(req, "q");
+    forge corpo = "<h1>Busca</h1><form method=\"get\" action=\"/busca\"><input name=\"q\" value=\""
+        + md_html_esc(q) + "\"> <button>Buscar</button></form>";
+    if (ofs_str_len(q) > 0 && ofs_str_len(q) <= 100) {
+        forge itens = "";
+        forge slugs = wk_linhas(wk_ler_indice());
+        forge i = 0;
+        while (i < ofs_array_len(slugs)) {
+            forge s: obsidian = ofs_array_get(slugs, i);
+            if (wk_slug_ok(s) && fs.exists(wk_caminho(s))) {
+                forge md = fs.read(wk_caminho(s));
+                if (wk_contem(md, q) || wk_contem(s, q)) {
+                    itens = itens + "<li><a href=\"/wiki/" + s + "\">" + md_html_esc(titulo_do(md, s)) + "</a></li>";
+                }
+            }
+            i++;
+        }
+        if (ofs_str_len(itens) == 0) { corpo = corpo + "<p>Nada encontrado.</p>"; }
+        else { corpo = corpo + "<ul>" + itens + "</ul>"; }
+    }
+    return ofsweb.html(200, wk_pagina("Busca", corpo, wk_logado(req)));
+}

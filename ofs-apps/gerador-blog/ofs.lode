@@ -1,0 +1,69 @@
+# ofs.lode: gerado por `ofs quarry`; nao edite a mao.
+# Versao exata, sha256 do .tar.gz e origem de cada pacote (diretos e transitivos).
+lode = 1
+
+[cli]
+version = 0.1.0
+sha256 = c8fd53fa7e16121cccd2b638fc5cea59d75b6bf27e0e035e0c33217f85a258b2
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-cli-0.1.0/cli-0.1.0.tar.gz
+main = lib/cli.ofs
+
+[datas]
+version = 0.1.0
+sha256 = 3f38b84fa4cd3a853eada6ed20298ad85a5487482cbdb9f2aea63d392ada3dd9
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-datas-0.1.0/datas-0.1.0.tar.gz
+main = lib/datas.ofs
+
+[feed]
+version = 0.1.0
+sha256 = a78741829b5cb4a433245ed111f888fd347bec2e54b50df5cdcb594365716e09
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-feed-0.1.0/feed-0.1.0.tar.gz
+main = lib/feed.ofs
+
+[frontmatter]
+version = 0.1.0
+sha256 = 68e58a179b11425896d1fbceb7d4038cb546368537659bf7cb3bb394d49cc37d
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-frontmatter-0.1.0/frontmatter-0.1.0.tar.gz
+main = lib/frontmatter.ofs
+
+[markdown]
+version = 0.1.0
+sha256 = 06190954ce107e9659604d758a8dca803991b480cfda35924edeeb40176df749
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-markdown-0.1.0/markdown-0.1.0.tar.gz
+main = lib/markdown.ofs
+
+[sitemap]
+version = 0.1.0
+sha256 = db1c0925fd20a2541bdba63ecf4face0e6e76915c4a5bcbbc2fec67ea7041818
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-sitemap-0.1.0/sitemap-0.1.0.tar.gz
+main = lib/sitemap.ofs
+
+[slug]
+version = 0.1.0
+sha256 = ae383c60e37cba2b21697119f4e92a1800130ece4a86d2eaa246eab285971166
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-slug-0.1.0/slug-0.1.0.tar.gz
+main = lib/slug.ofs
+
+[ssg]
+version = 0.1.0
+sha256 = e657e77f2328f9f7d2cecf47c3d396f4898bd15f2f97075afe5490399e024e3d
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-ssg-0.1.0/ssg-0.1.0.tar.gz
+main = lib/ssg.ofs
+
+[templates]
+version = 0.1.0
+sha256 = 0e445f3d9a81fc436ffd040ca8195ec3096fb1999df05e774b73f2dc72a192dc
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-templates-0.1.0/templates-0.1.0.tar.gz
+main = lib/templates.ofs
+
+[xml]
+version = 0.1.0
+sha256 = 72aa4a0ce2fd44e91d58b36576b3a751ec1386c1a66010d1f67a4c8993e942b2
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-xml-0.1.0/xml-0.1.0.tar.gz
+main = lib/xml.ofs
+
+[yaml]
+version = 0.1.0
+sha256 = c10b38a3e8bfdbc963350fde67dfab55f1ceb71bc9425e45de845c65877e4b0c
+url = https://github.com/AdamGabriel1/ofs-libs/releases/download/quarry-yaml-0.1.0/yaml-0.1.0.tar.gz
+main = lib/yaml.ofs

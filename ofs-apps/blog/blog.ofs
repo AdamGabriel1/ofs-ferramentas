@@ -1,0 +1,113 @@
+claim rift
+// Blog em OFS: posts em posts/*.md (Markdown), servidos pelo ofsweb em 127.0.0.1.
+// Rodar a partir desta pasta:  ofs run blog.ofs   (http://127.0.0.1:8090)
+// Nome do post = nome do arquivo sem .md. Use AAAA-MM-DD-titulo.md: a lista fica do mais novo para o mais antigo.
+attach {F:../../ofs-libs/pacotes/ofsweb/lib/ofsweb.ofs}
+attach {F:../../ofs-libs/pacotes/markdown/lib/markdown.ofs}
+attach {F:../../ofs-libs/pacotes/hmac/lib/hmac.ofs}
+attach {F:../../ofs-libs/pacotes/csrf/lib/csrf.ofs}
+attach {F:../../ofs-libs/pacotes/cookies-assinados/lib/cookies_assinados.ofs}
+attach {fs}
+attach {random}
+attach {chrono}
+// Variavel de ambiente (senha da wiki). Declarada aqui como nos demais modulos do acervo.
+extern vein getenv(name: obsidian) -> obsidian
+// Wiki (paginas em wiki/, login do administrador): modulo separado.
+attach {F:wiki.ofs}
+
+vein sem_md(nome: obsidian) -> obsidian {
+    return ofs_str_substr(nome, 0, ofs_str_len(nome) - 3);
+}
+
+// Nomes dos posts, uma linha por nome em posts/lista.txt, do mais novo para o mais antigo.
+// shortcut: lista mantida a mao (a stdlib instalada nao tem fs.list), upgrade para listagem de posts/ quando fs.list existir.
+vein lista_posts() -> Array<obsidian> {
+    forge texto = fs.read("posts/lista.txt");
+    forge out: Array<obsidian> = [];
+    forge ini = 0;
+    forge i = 0;
+    while (i <= ofs_str_len(texto)) {
+        if (i == ofs_str_len(texto) || ofs_str_char_at(texto, i) == 10) {
+            if (i > ini) { ofs_array_push(out, ofs_str_substr(texto, ini, i - ini)); }
+            ini = i + 1;
+        }
+        i++;
+    }
+    return out;
+}
+
+// Titulo = texto da primeira linha "# ..."; sem ela, usa o fallback.
+vein titulo_do(md: obsidian, fallback: obsidian) -> obsidian {
+    if (ofs_str_len(md) < 3 || ofs_str_substr(md, 0, 2) != "# ") { return fallback; }
+    forge i = 2;
+    while (i < ofs_str_len(md) && ofs_str_char_at(md, i) != 10) { i++; }
+    return ofs_str_substr(md, 2, i - 2);
+}
+
+// Nome do arquivo do post com esse slug, ou "". Compara com os nomes listados,
+// entao o slug vindo da URL nunca vira caminho de arquivo.
+vein nome_do_slug(slug: obsidian) -> obsidian {
+    forge nomes = lista_posts();
+    forge i = 0;
+    while (i < ofs_array_len(nomes)) {
+        forge nome: obsidian = ofs_array_get(nomes, i);
+        if (sem_md(nome) == slug) { return nome; }
+        i++;
+    }
+    return "";
+}
+
+vein pagina(titulo: obsidian, corpo: obsidian) -> obsidian {
+    return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+        + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        + "<title>" + md_html_esc(titulo) + " · Blog OFS</title>"
+        + "<link rel=\"stylesheet\" href=\"/style.css\"></head><body>"
+        + "<header><a href=\"/\">Blog OFS</a> · <a href=\"/wiki\">Wiki</a></header><main>" + corpo + "</main></body></html>";
+}
+
+vein home(req: Request) -> Response {
+    forge nomes = lista_posts();
+    forge itens = "";
+    forge i = 0;
+    while (i < ofs_array_len(nomes)) {
+        forge nome: obsidian = ofs_array_get(nomes, i);
+        forge md = fs.read("posts/" + nome);
+        itens = itens + "<li><a href=\"/post/" + md_html_esc(sem_md(nome)) + "\">"
+            + md_html_esc(titulo_do(md, sem_md(nome))) + "</a></li>";
+        i++;
+    }
+    return ofsweb.html(200, pagina("Início", "<h1>Posts</h1><ul>" + itens + "</ul>"));
+}
+
+vein mostra_post(req: Request) -> Response {
+    forge nome = nome_do_slug(ofsweb.param(req, "slug"));
+    if (ofs_str_len(nome) == 0) {
+        return ofsweb.html(404, pagina("Não encontrado", "<h1>Post não encontrado</h1>"));
+    }
+    forge md = fs.read("posts/" + nome);
+    return ofsweb.html(200, pagina(titulo_do(md, sem_md(nome)), markdown_html(md)));
+}
+
+core main() {
+    if (ofs_str_len(getenv("WIKI_SENHA")) < 12) {
+        echo("defina WIKI_SENHA com pelo menos 12 caracteres (senha de edicao da wiki)");
+        exit(2);
+    }
+    forge app = ofsweb.app();
+    ofsweb.static_dir(app, "static/");
+    ofsweb.get(app, "/", home);
+    ofsweb.get(app, "/post/:slug", mostra_post);
+    ofsweb.get(app, "/wiki", wk_index);
+    ofsweb.get(app, "/wiki/:slug", wk_ver);
+    ofsweb.get(app, "/wiki/:slug/editar", wk_editar_get);
+    ofsweb.post(app, "/wiki/:slug/editar", wk_editar_post);
+    ofsweb.get(app, "/novo", wk_novo_get);
+    ofsweb.post(app, "/novo", wk_novo_post);
+    ofsweb.get(app, "/entrar", wk_entrar_get);
+    ofsweb.post(app, "/entrar", wk_entrar_post);
+    ofsweb.post(app, "/sair", wk_sair);
+    ofsweb.get(app, "/wiki/:slug/historico", wk_historico);
+    ofsweb.get(app, "/wiki/:slug/versao/:n", wk_versao_ver);
+    ofsweb.get(app, "/busca", wk_busca);
+    ofsweb.serve(app, 8090);
+}
